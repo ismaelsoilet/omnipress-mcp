@@ -26,6 +26,8 @@ from src.adapters.instagram_adapter import InstagramGraphAdapter
 from src.adapters.devto_adapter import DevToPublisherAdapter
 from src.adapters.ghost_adapter import GhostPublisherAdapter
 from src.core.channel_manager import ChannelManager
+from src.core.mcp_tasks import register_mcp_tasks
+from src.core.mcp_skills import register_mcp_skills
 from src.engine.carousel_builder import CarouselBuilder
 from src.utils.sanitizer import sanitize_text, inspect_sensitive_data
 
@@ -74,6 +76,8 @@ if hasattr(mcp, "custom_route"):
 
 # Initialize Core Managers & Adapters
 channel_manager = ChannelManager()
+task_store = register_mcp_tasks(mcp)
+registered_skills = register_mcp_skills(mcp, PROJECT_ROOT / ".agents" / "skills")
 carousel_builder = CarouselBuilder(channel_manager)
 markdown_adapter = MarkdownArchiveAdapter()
 buffer_adapter = BufferPublisherAdapter()
@@ -1420,17 +1424,23 @@ def main():
     parser = argparse.ArgumentParser(description="OmniPress MCP Server")
     parser.add_argument("--http", type=int, default=None, help="Run HTTP/SSE server on specified port")
     parser.add_argument("--sse", type=int, default=None, help="Run SSE transport on specified port")
+    parser.add_argument("--streamable-http", type=int, default=None, help="Run Streamable HTTP server on specified port")
     parser.add_argument("--host", type=str, default="0.0.0.0", help="Host interface (default: 0.0.0.0)")
     args, _ = parser.parse_known_args()
 
-    port = args.http or args.sse
+    streamable_port = args.streamable_http
+    port = streamable_port or args.http or args.sse
+    transport_mode = os.environ.get("OMNIPRESS_TRANSPORT", "").strip().lower()
     if not port and os.environ.get("OMNIPRESS_MODE") == "http":
         try:
             port = int(os.environ.get("PORT", "3333"))
         except ValueError:
             port = 3333
 
-    if port:
+    if streamable_port or (port and transport_mode == "streamable-http"):
+        print(f"🚀 Iniciando OmniPress MCP Server em http://{args.host}:{port} via Streamable HTTP...", file=sys.stderr)
+        mcp.run(transport="streamable-http", host=args.host, port=port)
+    elif port:
         print(f"🚀 Iniciando OmniPress MCP Server em http://{args.host}:{port} via transporte SSE...", file=sys.stderr)
         mcp.run(transport="sse", host=args.host, port=port)
     else:
