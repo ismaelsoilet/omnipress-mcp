@@ -36,6 +36,13 @@ class TasksCancelParams(RequestParams):
     taskId: str
 
 
+class TasksUpdateParams(RequestParams):
+    model_config = ConfigDict(extra="allow")
+    taskId: str
+    action: str = "resume"
+    input: Optional[Dict[str, Any]] = None
+
+
 @dataclass
 class MCPTaskRecord:
     task_id: str
@@ -202,7 +209,27 @@ def register_mcp_tasks(mcp: Any, task_store: Optional[AsyncTaskStore] = None) ->
             raise ValueError(f"Task '{req.taskId}' not found")
         return _make_result(record.to_dict())
 
+    async def handle_tasks_update(req: TasksUpdateParams) -> _DictResult:
+        if req.action == "cancel":
+            record = store.cancel_task(req.taskId)
+            if not record:
+                raise ValueError(f"Task '{req.taskId}' not found")
+            return _make_result(record.to_dict())
+
+        record = store.get_task(req.taskId)
+        if not record:
+            raise ValueError(f"Task '{req.taskId}' not found")
+        if req.input is not None:
+            record.metadata["last_input"] = req.input
+        if req.action == "input_required":
+            record.status = "input_required"
+        elif req.action == "working":
+            record.status = "working"
+        record.updated_at = time.monotonic()
+        return _make_result(record.to_dict())
+
     lowlevel.add_request_handler("tasks/create", TasksCreateParams, handle_tasks_create)
     lowlevel.add_request_handler("tasks/get", TasksGetParams, handle_tasks_get)
     lowlevel.add_request_handler("tasks/cancel", TasksCancelParams, handle_tasks_cancel)
+    lowlevel.add_request_handler("tasks/update", TasksUpdateParams, handle_tasks_update)
     return store

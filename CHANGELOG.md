@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] — 2026-12-02
+
+### Added
+- **Protocolo Dual-Era (`2026-07-28` + `2025-11-25`) com Python MCP SDK v2 (`mcp>=2.0.0`)**:
+  - `src/core/mcp_skills.py`: suporte completo ao padrão SEP-2640 (`ttlMs: 300000`, `cacheScope: "public"`, `frontmatter` verbatim extraído do `SKILL.md`, lista de `resources` com digest `sha256:` e byte size, e handler `resources/directory/read`).
+  - `src/core/mcp_tasks.py`: suporte ao handler SEP-2663 `tasks/update` com transições de estado `working` e `input_required` preservando os handlers `tasks/create`, `tasks/get` e `tasks/cancel`.
+  - Cobertura ampliada em `tests/test_mcp_tasks_and_skills.py` validando `server/discover`, `subscriptions/listen`, SEP-2640 e `tasks/update` com todos os 275 testes passando.
+
 ## [0.13.2] — 2026-11-11
 
 ### Added

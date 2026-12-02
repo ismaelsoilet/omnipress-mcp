@@ -45,6 +45,11 @@ class SkillsGetParams(RequestParams):
     uri: Optional[str] = None
 
 
+class DirectoryReadParams(RequestParams):
+    model_config = ConfigDict(extra="allow")
+    uri: str
+
+
 def compute_sha256(content: str | bytes) -> str:
     data = content.encode("utf-8") if isinstance(content, str) else content
     return hashlib.sha256(data).hexdigest()
@@ -83,6 +88,7 @@ class SkillEntry:
     listed: bool
     content: str
     metadata: Dict[str, Any] = field(default_factory=dict)
+    raw_frontmatter: Dict[str, Any] = field(default_factory=dict)
     manifest: List[Dict[str, Any]] = field(default_factory=list)
 
 
@@ -150,6 +156,7 @@ def scan_skills_directory(
                 listed=listed,
                 content=content,
                 metadata={"directory": subdir.name},
+                raw_frontmatter=fm,
                 manifest=manifest,
             )
         )
@@ -175,45 +182,88 @@ def register_mcp_skills(mcp: Any, skills_dir: Path) -> List[SkillEntry]:
     if lowlevel is None:
         return skills
 
+    def _to_sep2640_skill(s: SkillEntry) -> Dict[str, Any]:
+        resources = [
+            {
+                "uri": f"{s.uri}/SKILL.md",
+                "digest": f"sha256:{s.sha256}",
+                "size": len(s.content.encode("utf-8")),
+            },
+            *[
+                {
+                    "uri": f"{s.uri}/{item['path']}",
+                    "digest": f"sha256:{item['sha256']}",
+                    "size": item["size_bytes"],
+                }
+                for item in s.manifest
+            ],
+        ]
+        return {
+            "name": s.name,
+            "description": s.description,
+            "uri": s.uri,
+            "sha256": s.sha256,
+            "version": s.version,
+            "listed": s.listed,
+            "metadata": s.metadata,
+            "frontmatter": s.raw_frontmatter or {
+                "name": s.name,
+                "description": s.description,
+            },
+            "resources": resources,
+        }
+
     async def handle_skills_list(_req: SkillsListParams) -> _DictResult:
         return _DictResult.model_validate(
             {
-                "skills": [
-                    {
-                        "name": s.name,
-                        "description": s.description,
-                        "uri": s.uri,
-                        "sha256": s.sha256,
-                        "version": s.version,
-                        "listed": s.listed,
-                        "metadata": s.metadata,
-                    }
-                    for s in skills
-                ]
+                "ttlMs": 300000,
+                "cacheScope": "public",
+                "skills": [_to_sep2640_skill(s) for s in skills],
             }
         )
 
     async def handle_skills_get(req: SkillsGetParams) -> _DictResult:
         found = None
-        if req.uri and req.uri in by_uri:
-            found = by_uri[req.uri]
+        if req.uri and (req.uri in by_uri or req.uri.removesuffix("/SKILL.md") in by_uri):
+            found = by_uri.get(req.uri) or by_uri.get(req.uri.removesuffix("/SKILL.md"))
         elif req.name and req.name in by_name:
             found = by_name[req.name]
         if not found:
             raise ValueError(f"Skill '{req.name or req.uri or ''}' not found")
 
+        payload = _to_sep2640_skill(found)
+        payload["content"] = found.content
+        payload["manifest"] = found.manifest
+        return _DictResult.model_validate(payload)
+
+    async def handle_directory_read(req: DirectoryReadParams) -> _DictResult:
+        normalized = (req.uri or "").rstrip("/")
+        found = by_uri.get(normalized)
+        if not found:
+            raise ValueError(f"Skill directory '{req.uri}' not found")
         return _DictResult.model_validate(
             {
-                "name": found.name,
-                "description": found.description,
-                "uri": found.uri,
-                "sha256": found.sha256,
-                "version": found.version,
-                "content": found.content,
-                "manifest": found.manifest,
+                "resources": [
+                    {
+                        "uri": f"{found.uri}/SKILL.md",
+                        "name": "SKILL.md",
+                        "mimeType": "text/markdown",
+                        "size": len(found.content.encode("utf-8")),
+                    },
+                    *[
+                        {
+                            "uri": f"{found.uri}/{item['path']}",
+                            "name": item["path"],
+                            "mimeType": "text/plain",
+                            "size": item["size_bytes"],
+                        }
+                        for item in found.manifest
+                    ],
+                ]
             }
         )
 
     lowlevel.add_request_handler("skills/list", SkillsListParams, handle_skills_list)
     lowlevel.add_request_handler("skills/get", SkillsGetParams, handle_skills_get)
+    lowlevel.add_request_handler("resources/directory/read", DirectoryReadParams, handle_directory_read)
     return skills

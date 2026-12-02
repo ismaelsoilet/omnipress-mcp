@@ -68,7 +68,7 @@ if hasattr(mcp, "custom_route"):
             return JSONResponse({
                 "status": "healthy",
                 "service": "omnipress-mcp",
-                "version": "0.13.2",
+                "version": "0.14.0",
             })
     except (ImportError, Exception):
         pass

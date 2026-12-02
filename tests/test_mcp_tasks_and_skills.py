@@ -69,6 +69,44 @@ def test_lowlevel_server_registers_tasks_and_skills_handlers():
     lowlevel = getattr(mcp, "_lowlevel_server", None)
     assert lowlevel is not None
     handlers = getattr(lowlevel, "_request_handlers", {})
-    for method in ("tasks/create", "tasks/get", "tasks/cancel", "skills/list", "skills/get"):
+    for method in (
+        "server/discover",
+        "subscriptions/listen",
+        "tasks/create",
+        "tasks/get",
+        "tasks/cancel",
+        "tasks/update",
+        "skills/list",
+        "skills/get",
+        "resources/directory/read",
+    ):
         assert method in handlers
     assert task_store is not None
+
+    async def _verify_sep2640_and_tasks_update():
+        from src.core.mcp_skills import SkillsListParams, DirectoryReadParams
+        from src.core.mcp_tasks import TasksUpdateParams
+
+        listed = await handlers["skills/list"].handler(SkillsListParams())
+        dumped = listed.model_dump()
+        assert dumped["ttlMs"] == 300000
+        assert dumped["cacheScope"] == "public"
+        first = dumped["skills"][0]
+        assert "frontmatter" in first
+        assert any(r["digest"].startswith("sha256:") for r in first["resources"])
+
+        dir_res = await handlers["resources/directory/read"].handler(DirectoryReadParams(uri=first["uri"]))
+        assert any(r["name"] == "SKILL.md" for r in dir_res.model_dump()["resources"])
+
+        async def _noop():
+            await asyncio.sleep(0.05)
+            return {"ok": True}
+
+        rec = task_store.create_task("omnipress_list_channels", _noop)
+        updated = await handlers["tasks/update"].handler(
+            TasksUpdateParams(taskId=rec.task_id, action="input_required", input={"channel": "main"})
+        )
+        assert updated.model_dump()["status"] == "input_required"
+        assert updated.model_dump()["metadata"]["last_input"] == {"channel": "main"}
+
+    asyncio.run(_verify_sep2640_and_tasks_update())
